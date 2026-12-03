@@ -88,7 +88,7 @@ def call(Map config = [:]) {
                         sh "docker build --build-arg APP_PORT=${APP_PORT} -t${IMAGE_NAME}:${IMAGE_TAG} -t${IMAGE_NAME}:latest ."
 
                         echo "Scanning Image with Trivy..."
-                        sh "trivy image --timeout 15m --skip-version-check --scanners vuln --cache-dir '${WORKSPACE}/.trivy-cache' --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
+                        sh "trivy image --timeout 15m --skip-version-check --scanners vuln --cache-dir '/var/jenkins_home/.trivy-cache' --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
                     }
                 }
             }
