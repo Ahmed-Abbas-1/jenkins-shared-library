@@ -1,0 +1,12 @@
+serviceName: "template-service"
+replicaCount: 2
+
+image:
+  repository: "dockerhub-user/template-service"
+  tag: "latest"
+  pullPolicy: Always
+
+service:
+  type: NodePort
+  port: 8080
+  nodePort: 30080

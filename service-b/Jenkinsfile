@@ -1,0 +1,8 @@
+@Library('enterprise-shared-library') _
+
+standardPipeline(
+    serviceName: 'service-b',
+    appPort: '8082',
+    nodePort: '30082',
+    dockerUser: 'ahmedabbas95'
+)

@@ -1,0 +1,154 @@
+def call(Map config = [:]) {
+    pipeline {
+        agent any
+
+        // 1. Tools Configuration
+        tools {
+            maven 'Maven-3'
+            jdk 'JDK-17'
+        }
+
+        // 2. Dynamic Environment Variables
+        environment {
+            SERVICE_NAME          = "${config.serviceName}"
+            APP_PORT              = "${config.appPort}"
+            NODE_PORT             = "${config.nodePort}"
+            DOCKER_USER           = "${config.dockerUser}"
+            IMAGE_NAME            = "${DOCKER_USER}/${SERVICE_NAME}"
+            IMAGE_TAG             = "${env.BUILD_NUMBER}"
+            K8S_NAMESPACE         = "enterprise-apps"
+            DOCKER_CREDENTIALS_ID = "dockerhub-creds"
+            KUBECONFIG_CRED_ID    = "k8s-kubeconfig"
+            WEBHOOK_CRED_ID       = "discord-webhook-url"
+        }
+
+        stages {
+            // 3. Stage Clone
+            stage('Clone Repository') {
+                steps {
+                    echo "Cloning repository for ${SERVICE_NAME}..."
+                    checkout scm
+                }
+            }
+
+            // 4. Stage Change Config
+            stage('Change Config') {
+                steps {
+                    dir("${SERVICE_NAME}") {
+                        echo "Setting dynamic port ${APP_PORT} in application.properties..."
+                        sh """
+                            sed -i 's/server.port=.*/server.port=${APP_PORT}/g' src/main/resources/application.properties
+                            sed -i 's/spring.application.name=.*/spring.application.name=${SERVICE_NAME}/g' src/main/resources/application.properties
+                            cat src/main/resources/application.properties
+                        """
+                    }
+                }
+            }
+
+            // 5. Stage Compile
+            stage('Compile Code') {
+                steps {
+                    dir("${SERVICE_NAME}") {
+                        echo "Compiling ${SERVICE_NAME} source code..."
+                        sh "mvn clean compile"
+                    }
+                }
+            }
+
+            // 6. Stage Test & SonarQube Analysis
+            stage('Test & SonarQube Analysis') {
+                steps {
+                    dir("${SERVICE_NAME}") {
+                        echo "Running JUnit Tests..."
+                        sh "mvn test"
+
+                        echo "Executing SonarQube Code Quality Scan..."
+                        withSonarQubeEnv('SonarQube-Server') {
+                            sh "mvn sonar:sonar -Dsonar.projectKey=${SERVICE_NAME} -Dsonar.projectName=${SERVICE_NAME}"
+                        }
+                    }
+                }
+            }
+
+            // 7. Stage Package
+            stage('Package Artifact') {
+                steps {
+                    dir("${SERVICE_NAME}") {
+                        echo "Packaging ${SERVICE_NAME} JAR file..."
+                        sh "mvn package -DskipTests"
+                    }
+                }
+            }
+
+            // 8. Stage Build Dockerfile & Trivy Security Scan
+            stage('Build & Scan Docker Image') {
+                steps {
+                    dir("${SERVICE_NAME}") {
+                        echo "Building Docker Image ${IMAGE_NAME}:${IMAGE_TAG}..."
+                        sh "docker build --build-arg APP_PORT=${APP_PORT} -t${IMAGE_NAME}:${IMAGE_TAG} -t${IMAGE_NAME}:latest ."
+
+                        echo "Scanning Image with Trivy..."
+                        sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
+                    }
+                }
+            }
+
+            // 9. Stage Push Docker Image
+            stage('Push Docker Image') {
+                steps {
+                    echo "Pushing ${IMAGE_NAME}:${IMAGE_TAG} to Docker Hub..."
+                    withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
+                        sh """
+                            echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
+                            docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                            docker push ${IMAGE_NAME}:latest
+                            docker logout
+                        """
+                    }
+                }
+            }
+
+            // 10. Stage Deploy to Kubeadm Cluster via Helm
+            stage('Helm Deploy to Kubeadm') {
+                steps {
+                    echo "Deploying ${SERVICE_NAME} to Kubeadm Cluster using Helm..."
+                    withCredentials([file(credentialsId: "${KUBECONFIG_CRED_ID}", variable: 'KUBECONFIG_FILE')]) {
+                        sh """
+                            export KUBECONFIG="\$KUBECONFIG_FILE"
+                            helm upgrade --install ${SERVICE_NAME} ./helm-chart \
+                                --namespace ${K8S_NAMESPACE} --create-namespace \
+                                --set serviceName=${SERVICE_NAME} \
+                                --set image.repository=${IMAGE_NAME} \
+                                --set image.tag=${IMAGE_TAG} \
+                                --set service.port=${APP_PORT} \
+                                --set service.nodePort=${NODE_PORT} \
+                                --wait --timeout=120s
+                            kubectl get pods,svc -n ${K8S_NAMESPACE} -l app=${SERVICE_NAME}
+                        """
+                    }
+                }
+            }
+        }
+
+        post {
+            success {
+                withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
+                    sh """
+                        curl -H "Content-Type: application/json" -X POST -d '{
+                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
+                        }' "\$WEBHOOK_URL"
+                    """
+                }
+            }
+            failure {
+                withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
+                    sh """
+                        curl -H "Content-Type: application/json" -X POST -d '{
+                            "content": "❌ **CI/CD Pipeline Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck Jenkins console logs for details."
+                        }' "\$WEBHOOK_URL"
+                    """
+                }
+            }
+        }
+    }
+}

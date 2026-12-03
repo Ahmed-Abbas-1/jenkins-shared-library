@@ -1,0 +1,9 @@
+target/
+*.jar
+*.war
+*.class
+.mvn/
+.idea/
+*.iml
+.DS_Store
+kubeconfig-jenkins
