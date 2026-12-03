@@ -98,15 +98,17 @@ def call(Map config = [:]) {
                 steps {
                     echo "Pushing ${IMAGE_NAME}:${IMAGE_TAG} to Docker Hub..."
                     withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
-                        sh """
-                            echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
-                            docker push ${IMAGE_NAME}:${IMAGE_TAG}
-                            docker push ${IMAGE_NAME}:latest
-                            docker logout
-                        """
-                    }
-                }
-            }
+                        retry(3) {
+                            sh """
+                    		echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
+                    		docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                    		docker push ${IMAGE_NAME}:latest
+                    		docker logout
+                	    """
+	                }
+        	    }
+   	        }
+	    }
 
             // 10. Stage Deploy to Kubeadm Cluster via Helm
             stage('Helm Deploy to Kubeadm') {
