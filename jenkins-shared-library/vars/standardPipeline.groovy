@@ -126,7 +126,11 @@ def call(Map config = [:]) {
                                 --ignore-unfixed \
                                 --ignorefile ../.trivyignore \
                                 --exit-code 1 \
-                                ${IMAGE_NAME}:${IMAGE_TAG}
+                                ${IMAGE_NAME}:${IMAGE_TAG} | tee trivy-critical.log
+                            if grep -qE "CRITICAL: [1-9]" trivy-critical.log; then
+                                echo "SECURITY GATE FAILED: Critical vulnerabilities detected!"
+                                exit 1
+                            fi
                         """
                     }
                 }
