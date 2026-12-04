@@ -94,15 +94,40 @@ def call(Map config = [:]) {
                 }
             }
 
-            // 8. Stage Build Dockerfile & Trivy Security Scan
+            // 8. Stage Build Dockerfile & Enforced Trivy Security Scan
             stage('Build & Scan Docker Image') {
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Building Docker Image ${IMAGE_NAME}:${IMAGE_TAG}..."
                         sh "docker build --build-arg APP_PORT=${APP_PORT} -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ."
 
-                        echo "Scanning Image with Trivy..."
-                        sh "trivy image --timeout 30m --skip-version-check --scanners vuln --cache-dir '/var/jenkins_home/.trivy-cache' --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
+                        echo "Pass 1: Auditing HIGH severity vulnerabilities (Warning Mode)..."
+                        sh """
+                            trivy image \
+                                --timeout 30m \
+                                --skip-version-check \
+                                --scanners vuln \
+                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --severity HIGH \
+                                --ignore-unfixed \
+                                --ignorefile ../.trivyignore \
+                                --exit-code 0 \
+                                ${IMAGE_NAME}:${IMAGE_TAG}
+                        """
+
+                        echo "Pass 2: Enforcing Security Gate on CRITICAL vulnerabilities (Blocking Mode)..."
+                        sh """
+                            trivy image \
+                                --timeout 30m \
+                                --skip-version-check \
+                                --scanners vuln \
+                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --severity CRITICAL \
+                                --ignore-unfixed \
+                                --ignorefile ../.trivyignore \
+                                --exit-code 1 \
+                                ${IMAGE_NAME}:${IMAGE_TAG}
+                        """
                     }
                 }
             }
@@ -152,7 +177,7 @@ def call(Map config = [:]) {
                 withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
                     sh """
                         curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**Quality Gate:** `PASSED`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
+                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**Security Gates:** `SonarQube & Trivy PASSED`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
                         }' "\$WEBHOOK_URL"
                     """
                 }
@@ -161,7 +186,7 @@ def call(Map config = [:]) {
                 withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
                     sh """
                         curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "❌ **CI/CD Pipeline Blocked/Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck SonarQube Quality Gate or Jenkins console logs for details."
+                            "content": "❌ **CI/CD Pipeline Blocked/Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck SonarQube Quality Gate or Trivy CVE scan logs for details."
                         }' "\$WEBHOOK_URL"
                     """
                 }
