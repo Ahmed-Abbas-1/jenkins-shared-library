@@ -2,6 +2,10 @@ def call(Map config = [:]) {
     pipeline {
         agent any
 
+        options {
+            buildDiscarder(logRotator(numToKeepStr: '5'))
+        }
+
         // 1. Tools Configuration
         tools {
             maven 'Maven-3'
@@ -98,7 +102,7 @@ def call(Map config = [:]) {
                         sh "docker build --build-arg APP_PORT=${APP_PORT} -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ."
 
                         echo "Scanning Image with Trivy..."
-                        sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
+                        sh "trivy image --timeout 30m --skip-version-check --scanners vuln --cache-dir '/var/jenkins_home/.trivy-cache' --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
                     }
                 }
             }
@@ -108,12 +112,14 @@ def call(Map config = [:]) {
                 steps {
                     echo "Pushing ${IMAGE_NAME}:${IMAGE_TAG} to Docker Hub..."
                     withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
-                        sh """
-                            echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
-                            docker push ${IMAGE_NAME}:${IMAGE_TAG}
-                            docker push ${IMAGE_NAME}:latest
-                            docker logout
-                        """
+                        retry(3) {
+                            sh """
+                                echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
+                                docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                                docker push ${IMAGE_NAME}:latest
+                                docker logout
+                            """
+                        }
                     }
                 }
             }
@@ -133,7 +139,7 @@ def call(Map config = [:]) {
                                 --set service.port=${APP_PORT} \
                                 --set service.nodePort=${NODE_PORT} \
                                 --set image.pullPolicy=Always \
-                                --wait --timeout=120s
+                                --wait --timeout=300s
                             kubectl get pods,svc -n ${K8S_NAMESPACE} -l app=${SERVICE_NAME}
                         """
                     }
