@@ -43,7 +43,7 @@ def call(Map config = [:]) {
                         def isFirstBuild  = (env.BUILD_NUMBER == '1')
 
                         def changedFiles = sh(
-                            script: "git diff --name-only HEAD~1 HEAD || echo 'ALL_CHANGED'",
+                            script: "git fetch --deepen=2 >/dev/null 2>&1 || true; git diff --name-only HEAD~1 HEAD || echo 'ALL_CHANGED'",
                             returnStdout: true
                         ).trim()
 
