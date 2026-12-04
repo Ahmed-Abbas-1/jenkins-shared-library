@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Values.serviceName }}-alert-rules
+  labels:
+    app: {{ .Values.serviceName }}
+    release: monitoring
+spec:
+  groups:
+    - name: {{ .Values.serviceName }}-health.rules
+      rules:
+        - alert: MicroserviceDown
+          expr: up{namespace="enterprise-apps", service="{{ .Values.serviceName }}-service"} == 0 or absent(up{namespace="enterprise-apps", service="{{ .Values.serviceName }}-service"})
+          for: 1m
+          labels:
+            severity: critical
+            service: {{ .Values.serviceName }}
+          annotations:
+            summary: "CRITICAL: Microservice {{ .Values.serviceName }} is DOWN!"
+            description: "Service {{ .Values.serviceName }} in namespace enterprise-apps has been unreachable or scaled to zero for more than 1 minute."
+
+        - alert: HighJvmHeapMemory
+          expr: (sum by (application, instance) (jvm_memory_used_bytes{application="{{ .Values.serviceName }}", area="heap"}) / sum by (application, instance) (jvm_memory_max_bytes{application="{{ .Values.serviceName }}", area="heap"})) * 100 > 80
+          for: 2m
+          labels:
+            severity: warning
+            service: {{ .Values.serviceName }}
+          annotations:
+            summary: "WARNING: High JVM Heap Memory on {{ .Values.serviceName }}"
+            description: "JVM Heap memory usage on {{ .Values.serviceName }} (Pod {{`{{ $labels.instance }}`}}) exceeded 80% for 2 minutes (Current: {{`{{ $value | printf \"%.1f\" }}`}}%)."

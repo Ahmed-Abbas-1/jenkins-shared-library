@@ -5,9 +5,35 @@ prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
 
 grafana:
+  livenessProbe:
+    initialDelaySeconds: 300
+    periodSeconds: 15
+    timeoutSeconds: 10
   adminPassword: "admin"
   service:
     type: NodePort
     nodePort: 30300
+
+alertmanager:
+  service:
+    type: NodePort
+    nodePort: 30093
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      group_by: ['alertname', 'service']
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 2h
+      receiver: 'discord-notifications'
+    receivers:
+      - name: 'discord-notifications'
+        discord_configs:
+          - webhook_url: 'YOUR_DISCORD_WEBHOOK_URL'
+            send_resolved: true
+            title: '{{ if eq .Status "firing" }}🚨 [FIRING]{{ else }}✅ [RESOLVED]{{ end }} {{ .CommonLabels.alertname }} ({{ .CommonLabels.service }})'
+            message: '{{ range .Alerts }}**Summary:** {{ .Annotations.summary }}\n**Details:** {{ .Annotations.description }}\n**Severity:** `{{ .Labels.severity }}`\n{{ end }}'
