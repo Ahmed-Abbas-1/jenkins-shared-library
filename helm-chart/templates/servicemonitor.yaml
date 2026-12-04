@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Values.serviceName }}-monitor
+  labels:
+    app: {{ .Values.serviceName }}
+    release: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: {{ .Values.serviceName }}
+      monitoring: spring-boot-microservice
+  namespaceSelector:
+    matchNames:
+      - enterprise-apps
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: 15s

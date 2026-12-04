@@ -4,12 +4,14 @@ metadata:
   name: {{ .Values.serviceName }}-service
   labels:
     app: {{ .Values.serviceName }}
+    monitoring: spring-boot-microservice
 spec:
   type: {{ .Values.service.type }}
   selector:
     app: {{ .Values.serviceName }}
   ports:
-    - protocol: TCP
+    - name: http
+      protocol: TCP
       port: {{ .Values.service.port }}
       targetPort: {{ .Values.service.port }}
       nodePort: {{ .Values.service.nodePort }}
