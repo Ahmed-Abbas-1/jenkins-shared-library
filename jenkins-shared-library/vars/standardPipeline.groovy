@@ -70,6 +70,16 @@ def call(Map config = [:]) {
                 }
             }
 
+            // 6.5 Stage Wait for SonarQube Quality Gate
+            stage('SonarQube Quality Gate') {
+                steps {
+                    echo "Waiting for SonarQube Quality Gate result via Webhook..."
+                    timeout(time: 5, unit: 'MINUTES') {
+                        waitForQualityGate abortPipeline: true
+                    }
+                }
+            }
+
             // 7. Stage Package
             stage('Package Artifact') {
                 steps {
@@ -85,10 +95,10 @@ def call(Map config = [:]) {
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Building Docker Image ${IMAGE_NAME}:${IMAGE_TAG}..."
-                        sh "docker build --build-arg APP_PORT=${APP_PORT} -t${IMAGE_NAME}:${IMAGE_TAG} -t${IMAGE_NAME}:latest ."
+                        sh "docker build --build-arg APP_PORT=${APP_PORT} -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ."
 
                         echo "Scanning Image with Trivy..."
-                        sh "trivy image --timeout 15m --skip-version-check --scanners vuln --cache-dir '/var/jenkins_home/.trivy-cache' --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
+                        sh "trivy image --severity HIGH,CRITICAL --exit-code 0 ${IMAGE_NAME}:${IMAGE_TAG}"
                     }
                 }
             }
@@ -98,17 +108,15 @@ def call(Map config = [:]) {
                 steps {
                     echo "Pushing ${IMAGE_NAME}:${IMAGE_TAG} to Docker Hub..."
                     withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
-                        retry(3) {
-                            sh """
-                    		echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
-                    		docker push ${IMAGE_NAME}:${IMAGE_TAG}
-                    		docker push ${IMAGE_NAME}:latest
-                    		docker logout
-                	    """
-	                }
-        	    }
-   	        }
-	    }
+                        sh """
+                            echo "\$DOCKER_PASSWORD" | docker login -u "\$DOCKER_USERNAME" --password-stdin
+                            docker push ${IMAGE_NAME}:${IMAGE_TAG}
+                            docker push ${IMAGE_NAME}:latest
+                            docker logout
+                        """
+                    }
+                }
+            }
 
             // 10. Stage Deploy to Kubeadm Cluster via Helm
             stage('Helm Deploy to Kubeadm') {
@@ -124,7 +132,8 @@ def call(Map config = [:]) {
                                 --set image.tag=${IMAGE_TAG} \
                                 --set service.port=${APP_PORT} \
                                 --set service.nodePort=${NODE_PORT} \
-                                --wait --timeout=300s
+                                --set image.pullPolicy=Always \
+                                --wait --timeout=120s
                             kubectl get pods,svc -n ${K8S_NAMESPACE} -l app=${SERVICE_NAME}
                         """
                     }
@@ -137,7 +146,7 @@ def call(Map config = [:]) {
                 withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
                     sh """
                         curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
+                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**Quality Gate:** `PASSED`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
                         }' "\$WEBHOOK_URL"
                     """
                 }
@@ -146,7 +155,7 @@ def call(Map config = [:]) {
                 withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
                     sh """
                         curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "❌ **CI/CD Pipeline Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck Jenkins console logs for details."
+                            "content": "❌ **CI/CD Pipeline Blocked/Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck SonarQube Quality Gate or Jenkins console logs for details."
                         }' "\$WEBHOOK_URL"
                     """
                 }
