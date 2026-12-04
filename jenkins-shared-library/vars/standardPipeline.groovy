@@ -35,8 +35,41 @@ def call(Map config = [:]) {
                 }
             }
 
+            // 3.5 Smart Monorepo Change Detection
+            stage('Monorepo Change Detection') {
+                steps {
+                    script {
+                        def isManualBuild = currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0
+                        def isFirstBuild  = (env.BUILD_NUMBER == '1')
+
+                        def changedFiles = sh(
+                            script: "git diff --name-only HEAD~1 HEAD || echo 'ALL_CHANGED'",
+                            returnStdout: true
+                        ).trim()
+
+                        echo "Changed files in latest commit:\n${changedFiles}"
+
+                        if (isManualBuild || isFirstBuild || changedFiles == 'ALL_CHANGED' ||
+                            changedFiles.contains("${SERVICE_NAME}/") ||
+                            changedFiles.contains("helm-chart/") ||
+                            changedFiles.contains("jenkins-shared-library/")) {
+
+                            env.RUN_PIPELINE = "true"
+                            echo "Relevant changes detected (or manual trigger). Proceeding with ${SERVICE_NAME} pipeline..."
+                        } else {
+                            env.RUN_PIPELINE = "false"
+                            currentBuild.description = "Skipped (No changes in ${SERVICE_NAME})"
+                            echo "No changes detected in ${SERVICE_NAME}/. Skipping remaining stages to save resources."
+                        }
+                    }
+                }
+            }
+
             // 4. Stage Change Config
             stage('Change Config') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Setting dynamic port ${APP_PORT} in application.properties..."
@@ -51,6 +84,9 @@ def call(Map config = [:]) {
 
             // 5. Stage Compile
             stage('Compile Code') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Compiling ${SERVICE_NAME} source code..."
@@ -61,6 +97,9 @@ def call(Map config = [:]) {
 
             // 6. Stage Test & SonarQube Analysis
             stage('Test & SonarQube Analysis') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Running JUnit Tests..."
@@ -76,6 +115,9 @@ def call(Map config = [:]) {
 
             // 6.5 Stage Wait for SonarQube Quality Gate
             stage('SonarQube Quality Gate') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     echo "Waiting for SonarQube Quality Gate result via Webhook..."
                     timeout(time: 5, unit: 'MINUTES') {
@@ -86,6 +128,9 @@ def call(Map config = [:]) {
 
             // 7. Stage Package
             stage('Package Artifact') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Packaging ${SERVICE_NAME} JAR file..."
@@ -94,28 +139,58 @@ def call(Map config = [:]) {
                 }
             }
 
-            // 8. Stage Build Dockerfile & Enforced Trivy Security Scan
+            // 8. Stage Build Dockerfile & Trivy Security Scan + HTML Report
             stage('Build & Scan Docker Image') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     dir("${SERVICE_NAME}") {
                         echo "Building Docker Image ${IMAGE_NAME}:${IMAGE_TAG}..."
                         sh "docker build --build-arg APP_PORT=${APP_PORT} -t ${IMAGE_NAME}:${IMAGE_TAG} -t ${IMAGE_NAME}:latest ."
 
-                        echo "Pass 1: Auditing HIGH severity vulnerabilities (Warning Mode)..."
+                        echo "Loading Trivy HTML template from Shared Library resources..."
+                        writeFile file: 'trivy-html.tpl', text: libraryResource('trivy-html.tpl')
+
+                        echo "Generating Trivy HTML & JSON Vulnerability Reports..."
                         sh """
                             trivy image \
                                 --timeout 30m \
                                 --skip-version-check \
                                 --scanners vuln \
                                 --cache-dir '/var/jenkins_home/.trivy-cache' \
-                                --severity HIGH \
+                                --severity HIGH,CRITICAL \
                                 --ignore-unfixed \
                                 --ignorefile ../.trivyignore \
-                                --exit-code 0 \
+                                --format template --template "@trivy-html.tpl" \
+                                --output trivy-report.html \
+                                ${IMAGE_NAME}:${IMAGE_TAG}
+
+                            trivy image \
+                                --timeout 30m \
+                                --skip-version-check \
+                                --scanners vuln \
+                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --severity HIGH,CRITICAL \
+                                --ignore-unfixed \
+                                --ignorefile ../.trivyignore \
+                                --format json \
+                                --output trivy-report.json \
                                 ${IMAGE_NAME}:${IMAGE_TAG}
                         """
 
-                        echo "Pass 2: Enforcing Security Gate on CRITICAL vulnerabilities (Blocking Mode)..."
+                        archiveArtifacts artifacts: 'trivy-report.html, trivy-report.json', allowEmptyArchive: true
+
+                        publishHTML(target: [
+                            allowMissing: false,
+                            alwaysLinkToLastBuild: true,
+                            keepAll: true,
+                            reportDir: '.',
+                            reportFiles: 'trivy-report.html',
+                            reportName: 'Trivy Security Report'
+                        ])
+
+                        echo "Enforcing Security Gate on CRITICAL vulnerabilities (Blocking Mode)..."
                         sh """
                             trivy image \
                                 --timeout 30m \
@@ -138,6 +213,9 @@ def call(Map config = [:]) {
 
             // 9. Stage Push Docker Image
             stage('Push Docker Image') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     echo "Pushing ${IMAGE_NAME}:${IMAGE_TAG} to Docker Hub..."
                     withCredentials([usernamePassword(credentialsId: "${DOCKER_CREDENTIALS_ID}", usernameVariable: 'DOCKER_USERNAME', passwordVariable: 'DOCKER_PASSWORD')]) {
@@ -155,6 +233,9 @@ def call(Map config = [:]) {
 
             // 10. Stage Deploy to Kubeadm Cluster via Helm
             stage('Helm Deploy to Kubeadm') {
+                when {
+                    expression { env.RUN_PIPELINE == 'true' }
+                }
                 steps {
                     echo "Deploying ${SERVICE_NAME} to Kubeadm Cluster using Helm..."
                     withCredentials([file(credentialsId: "${KUBECONFIG_CRED_ID}", variable: 'KUBECONFIG_FILE')]) {
@@ -178,22 +259,34 @@ def call(Map config = [:]) {
 
         post {
             success {
-                withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
-                    sh """
-                        curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**Security Gates:** `SonarQube & Trivy PASSED`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
-                        }' "\$WEBHOOK_URL"
-                    """
+                script {
+                    if (env.RUN_PIPELINE == 'true') {
+                        withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
+                            sh """
+                                curl -H "Content-Type: application/json" -X POST -d '{
+                                    "content": "✅ **CI/CD Pipeline Succeeded!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\n**Security Gates:** `SonarQube & Trivy PASSED`\\n**App Port:** `${APP_PORT}` (NodePort: `${NODE_PORT}`)\\n**Image:** `${IMAGE_NAME}:${IMAGE_TAG}`"
+                                }' "\$WEBHOOK_URL"
+                            """
+                        }
+                    }
                 }
             }
             failure {
                 withCredentials([string(credentialsId: "${WEBHOOK_CRED_ID}", variable: 'WEBHOOK_URL')]) {
                     sh """
                         curl -H "Content-Type: application/json" -X POST -d '{
-                            "content": "❌ **CI/CD Pipeline Blocked/Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck SonarQube Quality Gate or Trivy CVE scan logs for details."
+                            "content": "❌ **CI/CD Pipeline Blocked/Failed!**\\n**Service:** `${SERVICE_NAME}`\\n**Build:** `#${IMAGE_TAG}`\\nCheck SonarQube Quality Gate or Trivy Security Report in Jenkins."
                         }' "\$WEBHOOK_URL"
                     """
                 }
+            }
+            always {
+                echo "Executing Post-Build Workspace & Docker Image Cleanup..."
+                sh """
+                    docker rmi -f ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:latest 2>/dev/null || true
+                    docker image prune -f || true
+                """
+                cleanWs()
             }
         }
     }
