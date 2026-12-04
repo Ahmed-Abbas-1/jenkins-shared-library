@@ -1,5 +1,5 @@
 serviceName: "template-service"
-replicaCount: 2
+replicaCount: 1
 
 image:
   repository: "dockerhub-user/template-service"
