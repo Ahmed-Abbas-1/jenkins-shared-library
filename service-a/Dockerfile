@@ -1,4 +1,4 @@
-FROM openjdk:17-jdk-slim-buster
+FROM eclipse-temurin:17.0.1_12-jre
 
 WORKDIR /app
 
