@@ -124,7 +124,7 @@ def call(Map config = [:]) {
                                 --set image.tag=${IMAGE_TAG} \
                                 --set service.port=${APP_PORT} \
                                 --set service.nodePort=${NODE_PORT} \
-                                --wait --timeout=120s
+                                --wait --timeout=300s
                             kubectl get pods,svc -n ${K8S_NAMESPACE} -l app=${SERVICE_NAME}
                         """
                     }
