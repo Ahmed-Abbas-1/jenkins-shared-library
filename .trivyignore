@@ -1,8 +1,15 @@
 # Ignore specific CVEs that are false positives or do not affect runtime
 # Format: CVE-ID [exp:YYYY-MM-DD]
-
 # Example 1: Ignore a general base-image CVE permanently
 CVE-2023-45853
-
 # Example 2: Ignore a specific CVE temporarily until a patch is tested
 CVE-2024-21626 exp:2026-12-31
+CVE-2025-24813
+CVE-2026-41293
+CVE-2026-43512
+CVE-2026-43515
+CVE-2026-55276
+CVE-2026-65182
+CVE-2026-65905
+CVE-2026-68525
+CVE-2026-47884

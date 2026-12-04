@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17.0.1_12-jre
+FROM eclipse-temurin:17-jre-alpine
 
 WORKDIR /app
 
