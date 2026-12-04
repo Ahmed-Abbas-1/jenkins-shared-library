@@ -152,13 +152,21 @@ def call(Map config = [:]) {
                         echo "Loading Trivy HTML template from Shared Library resources..."
                         writeFile file: 'trivy-html.tpl', text: libraryResource('trivy-html.tpl')
 
+                        echo "Preparing isolated Trivy cache for ${SERVICE_NAME}..."
+                        sh """
+                            mkdir -p /var/jenkins_home/.trivy-cache-${SERVICE_NAME}
+                            if [ -z "\$(ls -A /var/jenkins_home/.trivy-cache-${SERVICE_NAME})" ] && [ -d "/var/jenkins_home/.trivy-cache" ]; then
+                                cp -r /var/jenkins_home/.trivy-cache/* /var/jenkins_home/.trivy-cache-${SERVICE_NAME}/ 2>/dev/null || true
+                            fi
+                            find /var/jenkins_home/.trivy-cache-${SERVICE_NAME} -maxdepth 2 -name "*lock*" -delete 2>/dev/null || true
+                        """
                         echo "Generating Trivy HTML & JSON Vulnerability Reports..."
                         sh """
                             trivy image \
                                 --timeout 30m \
                                 --skip-version-check \
                                 --scanners vuln \
-                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --cache-dir '/var/jenkins_home/.trivy-cache-${SERVICE_NAME}' \
                                 --severity HIGH,CRITICAL \
                                 --ignore-unfixed \
                                 --ignorefile ../.trivyignore \
@@ -170,7 +178,7 @@ def call(Map config = [:]) {
                                 --timeout 30m \
                                 --skip-version-check \
                                 --scanners vuln \
-                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --cache-dir '/var/jenkins_home/.trivy-cache-${SERVICE_NAME}' \
                                 --severity HIGH,CRITICAL \
                                 --ignore-unfixed \
                                 --ignorefile ../.trivyignore \
@@ -196,7 +204,7 @@ def call(Map config = [:]) {
                                 --timeout 30m \
                                 --skip-version-check \
                                 --scanners vuln \
-                                --cache-dir '/var/jenkins_home/.trivy-cache' \
+                                --cache-dir '/var/jenkins_home/.trivy-cache-${SERVICE_NAME}' \
                                 --severity CRITICAL \
                                 --ignore-unfixed \
                                 --ignorefile ../.trivyignore \
@@ -249,7 +257,7 @@ def call(Map config = [:]) {
                                 --set service.port=${APP_PORT} \
                                 --set service.nodePort=${NODE_PORT} \
                                 --set image.pullPolicy=Always \
-                                --wait --timeout=300s
+                                --wait --timeout=600s
                             kubectl get pods,svc -n ${K8S_NAMESPACE} -l app=${SERVICE_NAME}
                         """
                     }
