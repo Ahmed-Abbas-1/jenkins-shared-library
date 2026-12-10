@@ -19,8 +19,6 @@
 
 <br>
 
----
-
 <details>
   <summary><b>📑 Table of Contents</b> (Click to expand)</summary>
   <ol>
@@ -39,7 +37,7 @@
     <li><a href="#-13-license">License</a></li>
   </ol>
 </details>
-
+---
 
 ## 📖 1. Project Overview
 
@@ -597,7 +595,7 @@ During the deployment and observability integration of this multi-service DevSec
   ```
 
 
-## 🔭 9. Future Enhancements
+## 🔭 11. Future Enhancements
 
 To further evolve this DevSecOps platform toward a multi-cluster, cloud-native production standard, the following architectural upgrades are planned:
 
@@ -609,7 +607,7 @@ To further evolve this DevSecOps platform toward a multi-cluster, cloud-native p
 
 ---
 
-## 📬 11. Contact & Connect
+## 📬 12. Contact & Connect
 
 <div align="center">
   <h3>🏗️ Architected & Deployed by</h3>
@@ -627,7 +625,7 @@ To further evolve this DevSecOps platform toward a multi-cluster, cloud-native p
 
 <hr>
 
-## ⚖️ 12. License
+## ⚖️ 13. License
 
 This project is licensed under the **MIT License**. You are free to use, modify, and distribute this software, provided the copyright notice and permission notice are included in all copies. See the [LICENSE](LICENSE) file for details.
 
