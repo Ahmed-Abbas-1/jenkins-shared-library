@@ -625,8 +625,6 @@ To further evolve this DevSecOps platform toward a multi-cluster, cloud-native p
 
 <hr>
 
-
-## ⚖️ 13. License
-
+## 📜 13. License
 This project is licensed under the **MIT License**. You are free to use, modify, and distribute this software, provided the copyright notice and permission notice are included in all copies. See the [LICENSE](LICENSE) file for details.
 
