@@ -72,23 +72,31 @@ In traditional microservice architectures, maintaining separate, monolithic `Jen
 | **Alertmanager** | `monitoring` (K8s) | `9093` | `NodePort 30093` | Incident Deduplication & Discord Alert Routing |
 
 ## 🏛️ 2. Architecture Diagram
-
-The following interactive architecture diagram illustrates the complete end-to-end control flow, spanning **Ansible & Terraform Provisioning**, **Shift-Left DevSecOps CI**, **AWS Cloud Services**, **ArgoCD GitOps**, **Zero-Trust Security Governance**, **Polyglot Microservices**, and **Full-Stack Observability**:
-
+The following end-to-end architecture diagram illustrates the complete control flow across our **Event-Driven GitHub & Ngrok Webhook Trigger**, **Centralized Jenkins Shared Library CI/CD Engine**, **Shift-Left DevSecOps Gates (SonarQube & Aqua Trivy)**, **Unified Helm Packaging on a Multi-Node `kubeadm` Cluster**, **Full-Stack Observability (Prometheus & Grafana)**, and **Automated Discord ChatOps Incident Response**:
 <p align="center">
   <img src="docs/project-diagram.png" width="100%">
   <br>
   <em><b>Figure 1:</b> System Architecture Diagram </em>
 </p>
 
-🧩 Architectural Planes Breakdown
-Event-Driven CI & Smart Filtering Plane: Code commits pushed to the GitHub Monorepo trigger webhooks through an ngrok tunnel into Jenkins. The Shared Library evaluates git diff paths so only modified services execute full builds, followed by automatic post-build workspace and local Docker image pruning (cleanWs() & docker rmi).
+### 🧩 Architectural Planes Breakdown
 
-Shift-Left DevSecOps Gate Plane: Every build passes two mandatory security checkpoints before registry publication: SonarQube static code analysis (enforced via internal Docker network webhook waitForQualityGate) and Aqua Trivy vulnerability scanning (generating an HTML report in Jenkins while blocking CRITICAL CVEs via --exit-code 1).
+* **1. Event-Driven CI & Smart Monorepo Filtering Plane:**
+  * Code commits pushed to the **GitHub Monorepo** trigger webhooks through an **Ngrok** tunnel into **Jenkins**.
+  * The Shared Library evaluates commit diffs (`git diff --name-only HEAD~1 HEAD`) so **only modified microservices** execute full builds, while untouched services gracefully skip remaining stages.
+  * A `post { always }` hook automatically prunes local Docker images (`docker rmi`) and cleans workspaces (`cleanWs()`) to prevent host disk exhaustion.
 
-Parameterized Helm Delivery Plane: Rather than maintaining per-service Kubernetes manifests, Jenkins injects dynamic values (serviceName, appPort, nodePort, image.tag) into a single helm-chart/ and deploys into the enterprise-apps namespace on kubeadm using encrypted Secret file credentials.
+* **2. Shift-Left DevSecOps Gate Plane:**
+  * **SAST & Quality Gate:** Every build executes unit tests and **SonarQube** static analysis, enforced via an internal Docker network webhook (`waitForQualityGate abortPipeline: true`).
+  * **Container Vulnerability Scanning:** **Aqua Trivy** dynamically renders an interactive **HTML Security Report** inside Jenkins (`libraryResource('trivy-html.tpl')`) and **blocks builds (`--exit-code 1`)** when unignored `CRITICAL` CVEs are detected.
 
-Observability & Self-Healing Alert Plane: Microservices expose Micrometer/Actuator telemetry scraped automatically via ServiceMonitor resources into Prometheus, visualized in Grafana, and evaluated against PrometheusRule thresholds (MicroserviceDown, HighJvmHeapMemory) routed through Alertmanager to Discord.
+* **3. Parameterized Helm Delivery Plane:**
+  * Instead of maintaining duplicated Kubernetes manifests per service, Jenkins injects dynamic values (`serviceName`, `appPort`, `nodePort`, `image.tag`) into a single unified **`helm-chart/`**.
+  * Releases deploy via `helm upgrade --install` into the isolated **`enterprise-apps`** namespace on **`kubeadm`** using ephemeral `Secret file` `kubeconfig` credentials.
+
+* **4. Observability & Self-Healing Alert Plane:**
+  * **Telemetry & Dashboards:** Microservices expose **Spring Boot Actuator / Micrometer** metrics scraped automatically every `15s` via **`ServiceMonitor`** resources into **Prometheus** and visualized in **Grafana**.
+  * **Proactive Incident ChatOps:** Custom **`PrometheusRule`** thresholds (`MicroserviceDown` and `HighJvmHeapMemory`) evaluate service SLAs and route both **`🚨 [FIRING]`** and **`✅ [RESOLVED]`** alerts through **Alertmanager** to **Discord**.
 
 ## ⚙️ 3. Pipeline Anatomy & DRY Microservice Onboarding
 
@@ -104,45 +112,57 @@ standardPipeline(
     dockerUser: 'your-dockerhub-username'
 )
 ```
-🔄 Centralized Shared Library Execution Stages (standardPipeline.groovy)
 
-Stage,Name,Tooling / Mechanism,Gate / Failure Behavior
-1 & 2,Tools & Dynamic Environment,"JDK-17, Maven-3, Groovy Map config","Binds SERVICE_NAME, APP_PORT, NODE_PORT, and IMAGE_TAG (BUILD_NUMBER)."
-3,Clone Repository,Git SCM (checkout scm),Pulls latest commit from main.
-3.5,Monorepo Change Detection,git diff --name-only HEAD~1 HEAD,Smart Skip: Bypasses remaining stages if changes do not affect the target service or shared charts/libraries.
-4,Dynamic Config Injection,GNU sed,Replaces server.port and spring.application.name inside application.properties at runtime.
-5,Compile Code,mvn clean compile,Fails fast on syntax or dependency resolution errors.
-6,Test & SAST Analysis,JUnit 5 + mvn sonar:sonar,Executes unit tests and uploads static analysis metrics to SonarQube.
-6.5,SonarQube Quality Gate,waitForQualityGate (Webhook),Blocking Gate (abortPipeline: true): Halts pipeline if code quality thresholds fail.
-7,Package Artifact,mvn package -DskipTests,Produces executable target/app.jar.
-8,Docker Build & Trivy Scan,Docker CLI + Aqua Trivy + HTML Publisher,"Generates interactive HTML report (libraryResource), audits HIGH, and blocks (--exit-code 1) on unignored CRITICAL CVEs."
-9,Push Docker Image,Docker Hub (withCredentials),Authenticates securely via --password-stdin and pushes :${BUILD_NUMBER} & :latest.
-10,Helm Deploy to Kubeadm,Helm 3 (helm upgrade --install),Uses ephemeral Secret file kubeconfig to deploy into enterprise-apps namespace with --wait.
-Post,ChatOps & Cleanup,Discord Webhook + docker rmi + cleanWs(),Sends ✅ / ❌ build alerts to Discord and prunes local Docker images & workspaces.
+### 🔄 Centralized Shared Library Execution Stages (`standardPipeline.groovy`)
 
-🛡️ 4. DevSecOps & Security Governance
+| Stage | Name | Tooling / Mechanism | Gate / Failure Behavior |
+| :---: | :--- | :--- | :--- |
+| **1 & 2** | **Tools & Dynamic Environment** | `JDK-17`, `Maven-3`, Groovy `Map config` | Binds `SERVICE_NAME`, `APP_PORT`, `NODE_PORT`, and `IMAGE_TAG` (`BUILD_NUMBER`). |
+| **3** | **Clone Repository** | Git SCM (`checkout scm`) | Pulls latest commit from `main`. |
+| **3.5** | **Monorepo Change Detection** | `git diff --name-only HEAD~1 HEAD` | **Smart Skip:** Bypasses remaining stages if changes do not affect the target service or shared charts/libraries. |
+| **4** | **Dynamic Config Injection** | GNU `sed` | Replaces `server.port` and `spring.application.name` inside `application.properties` at runtime. |
+| **5** | **Compile Code** | `mvn clean compile` | Fails fast on syntax or dependency resolution errors. |
+| **6** | **Test & SAST Analysis** | JUnit 5 + `mvn sonar:sonar` | Executes unit tests and uploads static analysis metrics to SonarQube. |
+| **6.5** | **SonarQube Quality Gate** | `waitForQualityGate` (Webhook) | **Blocking Gate (`abortPipeline: true`):** Halts pipeline if code quality thresholds fail. |
+| **7** | **Package Artifact** | `mvn package -DskipTests` | Produces executable `target/app.jar`. |
+| **8** | **Docker Build & Trivy Scan** | Docker CLI + Aqua Trivy + `HTML Publisher` | Generates interactive HTML report (`libraryResource`), audits `HIGH`, and **blocks (`--exit-code 1`)** on unignored `CRITICAL` CVEs. |
+| **9** | **Push Docker Image** | Docker Hub (`withCredentials`) | Authenticates securely via `--password-stdin` and pushes `:${BUILD_NUMBER}` & `:latest`. |
+| **10** | **Helm Deploy to Kubeadm** | Helm 3 (`helm upgrade --install`) | Uses ephemeral `Secret file` `kubeconfig` to deploy into `enterprise-apps` namespace with `--wait`. |
+| **Post** | **ChatOps & Cleanup** | Discord Webhook + `docker rmi` + `cleanWs()` | Sends `✅` / `❌` build alerts to Discord and prunes local Docker images & workspaces. |
+
+## 🛡️ 4. DevSecOps & Security Governance
 
 Security controls are embedded across every layer of the delivery pipeline and Kubernetes runtime:
 
-    Zero Hardcoded Credentials: All registry tokens, SonarQube keys, and Discord webhooks are stored encrypted in the Jenkins Credentials Store and injected strictly at runtime via withCredentials.
+* **Zero Hardcoded Credentials:** All registry tokens, SonarQube keys, and Discord webhooks are stored encrypted in the Jenkins Credentials Store and injected strictly at runtime via `withCredentials`.
+* **Ephemeral `kubeconfig` Mounting:** Cluster admin credentials (`k8s-kubeconfig`) are mounted as temporary `Secret file` variables exclusively during Stage 10 (`Helm Deploy`) and automatically purged afterward.
+* **Shift-Left SAST Enforcement:** SonarQube blocks unverified code from ever being packaged into a container artifact via synchronous webhook Quality Gates.
+* **Dual-Pass Container Scanning & CVE TTLs:** Trivy enforces zero unfixed-free `CRITICAL` vulnerabilities (`--exit-code 1`) while managing approved exceptions in `.trivyignore` with mandatory expiration dates (`exp:YYYY-MM-DD`).
+* **Minimalist Container Footprint:** Microservices run on `eclipse-temurin:17-jre-alpine`, minimizing OS package attack surfaces.
+* **Namespace Isolation & Secret Sanitization:** Application workloads (`enterprise-apps`) are isolated from observability infrastructure (`monitoring`), and all live webhook URLs are sanitized before Git commits.
 
-    Ephemeral kubeconfig Mounting: Cluster admin credentials (k8s-kubeconfig) are mounted as temporary Secret file variables exclusively during Stage 10 (Helm Deploy) and automatically purged afterward.
+## 🧰 5. Technology Stack
 
-    Shift-Left SAST Enforcement: SonarQube blocks unverified code from ever being packaged into a container artifact via synchronous webhook Quality Gates.
+* **Application & Telemetry:** Java 17 (`eclipse-temurin:17-jre-alpine`), Spring Boot `3.2.5`, Spring Web, Spring Boot Actuator (`/actuator/health`, `/actuator/prometheus`), Micrometer Prometheus Registry, JUnit 5.
+* **Build & Dependency Management:** Apache Maven 3 (`mvn clean compile`, `mvn test`, `mvn package`, `sonar-maven-plugin`).
+* **CI/CD Orchestration:** Jenkins LTS (`jenkins/jenkins:lts-jdk17`), Centralized Jenkins Shared Library (Groovy DSL: `vars/standardPipeline.groovy` & `resources/trivy-html.tpl`), Pipeline Stage View, HTML Publisher Plugin, Smart Monorepo `git diff` Path Filtering.
+* **Source Control & Event Triggers:** Git, GitHub Monorepo, GitHub Webhooks (`POST /github-webhook/`), Ngrok Secure Tunneling.
+* **Static Application Security Testing (SAST):** SonarQube LTS Community, Internal Docker Network Webhook (`http://jenkins:8080/sonarqube-webhook/`), Enforced `waitForQualityGate`.
+* **Container Security & Reporting (DevSecOps):** Aqua Trivy CLI (Dual-pass `HIGH` audit + `CRITICAL` blocking `--exit-code 1`, Go-template HTML Dashboard generation, JSON artifact archiving, centralized `.trivyignore` with CVE expiration dates).
+* **Containerization & Registry:** Docker Engine, Docker Compose (`cicd-net` bridge network), Custom Jenkins Docker Image (`Dockerfile.jenkins`), Docker Hub Registry (versioned `${BUILD_NUMBER}` & `:latest` tags), Automated Post-Build Image & Workspace Pruning (`docker rmi`, `cleanWs()`).
+* **Secrets & Identity Governance:** Jenkins Credentials Store (`Username with password`, `Secret text`, and ephemeral `Secret file` mounting for `kubeconfig`), Secret Sanitization in Git.
+* **Kubernetes Orchestration:** Multi-Node Kubernetes Cluster bootstrapped via `kubeadm` (`k8s-master-01`, `k8s-worker-01`, `k8s-worker-02`), `containerd` Container Runtime, `kubectl`, Namespace Isolation (`enterprise-apps` & `monitoring`).
+* **Infrastructure & Application Packaging:** Helm 3 (Unified Parameterized Chart `helm-chart/` with dynamic `--set` overrides, Actuator `readinessProbe` / `livenessProbe`, and CPU/Memory resource constraints).
+* **Observability & Incident Management:** `kube-prometheus-stack`, Prometheus & Prometheus Operator (`ServiceMonitor` auto-discovery & `PrometheusRule` SLAs), Grafana (Spring Boot Micrometer JVM & HTTP Traffic Dashboards), Alertmanager (Namespace-filtered alert routing).
+* **ChatOps & Alerting:** Discord Webhooks (Automated CI/CD build status notifications + real-time `[FIRING]` and `[RESOLVED]` SLA incident alerts).
 
-    Dual-Pass Container Scanning & CVE TTLs: Trivy enforces zero unfixed-free CRITICAL vulnerabilities (--exit-code 1) while managing approved exceptions in .trivyignore with mandatory expiration dates (exp:YYYY-MM-DD).
-
-    Minimalist Container Footprint: Microservices run on eclipse-temurin:17-jre-alpine, minimizing OS package attack surfaces.
-
-    Namespace Isolation & Secret Sanitization: Application workloads (enterprise-apps) are isolated from observability infrastructure (monitoring), and all live webhook URLs are sanitized before Git commits.
-
-## 📂 5. Repository Structure
+## 📂 6. Repository Structure
 
 The repository follows a clean, enterprise-grade **Monorepo** architecture that strictly separates centralized CI/CD pipeline logic, parameterized Helm templates, host infrastructure provisioning, and individual Spring Boot microservices:
 
 ```text
 enterprise-devsecops-cicd-k8s/
-├── docs/                                         # 20 End-to-End Verification & Execution Screenshots
+├── docs/                                         # End-to-End Verification & Execution Screenshots
 ├── infrastructure/                               # Host & Observability Stack Provisioning
 │   ├── setup-host.sh                             # Automated setup (Docker, Compose, Helm 3, Ngrok, sysctl)
 │   ├── Dockerfile.jenkins                        # Custom Jenkins LTS image (Docker CLI, Trivy, Kubectl, Helm 3)
@@ -182,7 +202,7 @@ enterprise-devsecops-cicd-k8s/
 └── README.md                                     # Comprehensive Enterprise Architecture & Deployment Guide
 ```
 
-## 📋 6. Prerequisites
+## 📋 7. Prerequisites
 
 Before deploying the CI/CD infrastructure, microservices, and observability stack, ensure your environment meets the following hardware, cluster, and account requirements:
 
@@ -204,38 +224,42 @@ Before deploying the CI/CD infrastructure, microservices, and observability stac
 * **Ngrok Authtoken:** Free account token to authenticate the local HTTP tunnel.
 * **Discord Channel Webhook URL:** Required for real-time CI/CD build notifications and Alertmanager SLA incident alerts (`discord-webhook-url`).
 
-## 🚀 7. Execution & Deployment Guide
+## 🚀 8. Execution & Deployment Guide
 
 This guide walks through provisioning the CI/CD host, deploying the observability stack on `kubeadm`, configuring Jenkins and SonarQube, enabling automated webhooks, and validating end-to-end delivery and incident alerting.
 
 ---
 
-### ⚙️ 7.1 Host Provisioning & CI/CD Stack Deployment
+### ⚙️ 8.1 Host Provisioning & CI/CD Stack Deployment
 
-**1. Clone the repository and run the automated host provisioning script:**
-```bash
-git clone [https://github.com/YOUR_GITHUB_USERNAME/enterprise-devsecops-cicd-k8s.git](https://github.com/YOUR_GITHUB_USERNAME/enterprise-devsecops-cicd-k8s.git)
-cd enterprise-devsecops-cicd-k8s/infrastructure
+1. **Clone the repository and run the automated host provisioning script:**
+   ```bash
+   git clone [https://github.com/Ahmed-Abbas-1/jenkins-shared-library.git](https://github.com/Ahmed-Abbas-1/jenkins-shared-library.git)
+   cd jenkins-shared-library/infrastructure
 
-chmod +x setup-host.sh
-./setup-host.sh
-```
-(This installs Docker Engine, Docker Compose, Helm 3, and Ngrok, while setting vm.max_map_count=262144 for SonarQube's Elasticsearch engine.)
+   chmod +x setup-host.sh
+   ./setup-host.sh
+   ```
+   *(Installs Docker Engine, Docker Compose, Helm 3, and Ngrok, while configuring `vm.max_map_count=262144` for SonarQube's Elasticsearch engine.)*
 
-2. Build and launch the custom Jenkins & SonarQube containers:
-```bash
-sudo docker-compose up -d --build
-```
-(Builds Dockerfile.jenkins containing Docker CLI, Aqua Trivy, kubectl, and Helm 3, and connects both containers on the internal cicd-net bridge network.)
+2. **Build and launch the custom Jenkins & SonarQube containers:**
+   ```bash
+   sudo docker-compose up -d --build
+   ```
+   *(Builds `Dockerfile.jenkins` containing Docker CLI, Aqua Trivy, `kubectl`, and Helm 3, and connects both containers on the internal `cicd-net` bridge network.)*
 
-3. Verify container status and multi-node kubeadm cluster readiness:
-```bash
-sudo docker ps
-kubectl get nodes -o wide
-```
+3. **Verify container status and multi-node `kubeadm` cluster readiness:**
+   ```bash
+   sudo docker ps
+   kubectl get nodes -o wide
+   ```
 
-📊 7.2 Deploying the Observability & Alerting Stack (kubeadm)
-Deploy kube-prometheus-stack into the monitoring namespace with custom NodePort mappings (30090 Prometheus, 30300 Grafana, 30093 Alertmanager), tuned Grafana liveness probes (initialDelaySeconds: 300), and namespace-scoped Discord alert routing:
+---
+
+### 📊 8.2 Deploying the Observability & Alerting Stack (`kubeadm`)
+
+Deploy `kube-prometheus-stack` into the `monitoring` namespace with custom `NodePort` mappings (`30090` Prometheus, `30300` Grafana, `30093` Alertmanager), tuned Grafana liveness probes (`initialDelaySeconds: 300`), and namespace-scoped Discord alert routing:
+
 ```bash
 # 1. Inject your Discord Webhook URL into infrastructure/monitoring-values.yaml (do not commit raw secrets)
 sed -i 's|YOUR_DISCORD_WEBHOOK_URL|<YOUR_ACTUAL_DISCORD_WEBHOOK_URL>|g' monitoring-values.yaml
@@ -254,138 +278,126 @@ git checkout -- monitoring-values.yaml
 kubectl get pods,svc -n monitoring
 ```
 
-🔐 7.3 SonarQube & Jenkins Configuration
-A. SonarQube Setup (http://<VM-IP>:9000)
-Log in with default credentials (admin / admin) and update the admin password.
+---
 
-Navigate to My Account -> Security -> Generate Tokens, create a Global Analysis Token named jenkins-token, and copy it.
+### 🔐 8.3 SonarQube & Jenkins Configuration
 
-Navigate to Administration -> Configuration -> Webhooks -> Create:
+#### A. SonarQube Setup (`http://<VM-IP>:9000`)
+1. Log in with default credentials (`admin` / `admin`) and update the admin password.
+2. Navigate to **My Account** -> **Security** -> **Generate Tokens**, create a **Global Analysis Token** named `jenkins-token`, and copy it.
+3. Navigate to **Administration** -> **Configuration** -> **Webhooks** -> **Create**:
+   * **Name:** `jenkins-webhook`
+   * **URL:** `http://jenkins:8080/sonarqube-webhook/` *(uses internal `cicd-net` DNS)*
 
-Name: jenkins-webhook
-
-URL: http://jenkins:8080/sonarqube-webhook/ (uses internal cicd-net DNS)
-
-B. Jenkins Setup (http://<VM-IP>:8080)
+#### B. Jenkins Setup (`http://<VM-IP>:8080`)
 1. Retrieve the initial administrator password and complete plugin installation:
-```bash
-sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
-```
-2. Navigate to Manage Jenkins -> Plugins -> Available plugins and install:
+   ```bash
+   sudo docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+   ```
+2. Navigate to **Manage Jenkins** -> **Plugins** -> **Available plugins** and install:
+   * `SonarQube Scanner`
+   * `Docker Pipeline`
+   * `Pipeline: Stage View`
+   * `HTML Publisher`
+3. Enable CSS rendering for Trivy HTML reports under **Manage Jenkins** -> **Script Console**:
+   ```groovy
+   System.setProperty("hudson.model.DirectoryBrowserSupport.CSP", "")
+   ```
+4. Prepare a reachable `kubeconfig` file for Jenkins (ensuring `server:` points to `k8s-master-01`'s IP):
+   ```bash
+   cp ~/.kube/config ~/kubeconfig-jenkins
+   ```
+5. Add **4 Global Credentials** under **Manage Jenkins** -> **Credentials** -> **System** -> **Global credentials**:
 
-SonarQube Scanner
+   | Credential ID | Kind | Value / File |
+   | :--- | :--- | :--- |
+   | `dockerhub-creds` | `Username with password` | Docker Hub Username & Access Token |
+   | `sonarqube-token` | `Secret text` | Generated SonarQube Global Analysis Token |
+   | `k8s-kubeconfig` | `Secret file` | Upload `~/kubeconfig-jenkins` (delete local copy afterward) |
+   | `discord-webhook-url` | `Secret text` | Discord Channel Webhook URL |
 
-Docker Pipeline
+6. Configure Build Tools under **Manage Jenkins** -> **Tools**:
+   * **JDK installations:** Name: `JDK-17` | Uncheck *Install automatically* | `JAVA_HOME`: `/opt/java/openjdk`
+   * **Maven installations:** Name: `Maven-3` | Check *Install automatically* (Latest `3.9.x`)
+7. Configure System & Shared Library under **Manage Jenkins** -> **System**:
+   * **SonarQube servers:** Name: `SonarQube-Server` | Server URL: `http://sonarqube:9000` | Token: `sonarqube-token`
+   * **Global Trusted Pipeline Libraries:**
+     * **Name:** `enterprise-shared-library`
+     * **Default version:** `main`
+     * **Retrieval method:** `Modern SCM` -> `Git` -> Repository URL: `https://github.com/Ahmed-Abbas-1/Enterprise-DevSecOps-K8s-Platform.git`
+     * **Advanced -> Library Path:** `jenkins-shared-library`
 
-Pipeline: Stage View
+---
 
-HTML Publisher
+### 🔗 8.4 GitHub Webhooks & Multi-Service Pipeline Jobs
 
-3. Enable CSS rendering for Trivy HTML reports under Manage Jenkins -> Script Console:
-```Groovy
-System.setProperty("hudson.model.DirectoryBrowserSupport.CSP", "")
-```
+1. **Expose local Jenkins via Ngrok and register the GitHub Webhook:**
+   ```bash
+   ngrok config add-authtoken <YOUR_NGROK_TOKEN>
+   nohup ngrok http 8080 > ~/ngrok.log 2>&1 &
+   sleep 3
+   curl -s http://localhost:4040/api/tunnels | grep -o 'https://[^"]*ngrok-free.app'
+   ```
+   In your GitHub repository, navigate to **Settings** -> **Webhooks** -> **Add webhook**:
+   * **Payload URL:** `https://<YOUR-NGROK-SUBDOMAIN>.ngrok-free.app/github-webhook/`
+   * **Content type:** `application/json` | **Trigger:** `Just the push event`
 
-4. Prepare a reachable kubeconfig file for Jenkins (ensuring server: points to k8s-master-01's IP):
-```bash
-cp ~/.kube/config ~/kubeconfig-jenkins
-```
+2. **Create the 3 Jenkins Pipeline Jobs:**
+   Create three **Pipeline** items (`service-a-pipeline`, `service-b-pipeline`, and `service-c-pipeline`). For each job:
+   * Enable **GitHub hook trigger for GITScm polling** under *Build Triggers*.
+   * Select **Pipeline script from SCM** -> **Git** -> Branch `*/main`.
+   * Set **Script Path** to `service-a/Jenkinsfile`, `service-b/Jenkinsfile`, and `service-c/Jenkinsfile` respectively.
 
-5. Add 4 Global Credentials under Manage Jenkins -> Credentials -> System -> Global credentials:
-Credential ID,Kind,Value / File
-dockerhub-creds,Username with password,Docker Hub Username & Access Token
-sonarqube-token,Secret text,Generated SonarQube Global Analysis Token
-k8s-kubeconfig,Secret file,Upload ~/kubeconfig-jenkins (delete local copy afterward)
-discord-webhook-url,Secret text,Discord Channel Webhook URL
+---
 
-6. Configure Build Tools under Manage Jenkins -> Tools:
+### ✅ 8.5 End-to-End Verification, Load Generation & Chaos Testing
 
-JDK installations: Name: JDK-17 | Uncheck Install automatically | JAVA_HOME: /opt/java/openjdk
+1. **Verify Helm releases, Kubernetes resources, and dynamic service ports:**
+   ```bash
+   helm list -n enterprise-apps
+   kubectl get deployments,pods,svc,servicemonitors,prometheusrules -n enterprise-apps -o wide
 
-Maven installations: Name: Maven-3 | Check Install automatically (Latest 3.9.x)
+   NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+   curl -s http://$NODE_IP:30081 && echo ""
+   curl -s http://$NODE_IP:30082 && echo ""
+   curl -s http://$NODE_IP:30083 && echo ""
+   ```
 
-7. Configure System & Shared Library under Manage Jenkins -> System:
+2. **Generate HTTP traffic and visualize metrics in Grafana:**
+   ```bash
+   for i in {1..100}; do
+     curl -s http://$NODE_IP:30081/ > /dev/null
+     curl -s http://$NODE_IP:30082/ > /dev/null
+     curl -s http://$NODE_IP:30083/ > /dev/null
+   done
+   ```
+   Open Grafana at `http://<NODE-IP>:30300` (`admin` / `admin`), navigate to **Dashboards** -> **New** -> **Import**, and import dashboard ID **`4701`** (Spring Boot Micrometer) to inspect live JVM Heap Memory, CPU, and HTTP request rates per service.
 
-SonarQube servers: Name: SonarQube-Server | Server URL: http://sonarqube:9000 | Token: sonarqube-token
+3. **Simulate an outage to validate `PrometheusRule` & Discord Alertmanager ChatOps:**
+   ```bash
+   # Scale service-a to 0 to trigger MicroserviceDown ([FIRING] alert after 1m)
+   kubectl scale deployment service-a-deployment -n enterprise-apps --replicas=0
 
-Global Trusted Pipeline Libraries:
+   # Restore replica count to trigger automatic recovery ([RESOLVED] alert)
+   kubectl scale deployment service-a-deployment -n enterprise-apps --replicas=1
+   ```
 
-Name: enterprise-shared-library
+---
 
-Default version: main
+### 🧹 8.6 Environment Teardown & Resource Cleanup
 
-Retrieval method: Modern SCM -> Git -> Repository URL: https://github.com/YOUR_GITHUB_USERNAME/enterprise-devsecops-cicd-k8s.git
-
-Advanced -> Library Path: jenkins-shared-library
-
-
-🔗 7.4 GitHub Webhooks & Multi-Service Pipeline Jobs
-1. Expose local Jenkins via Ngrok and register the GitHub Webhook:
-```bash
-ngrok config add-authtoken <YOUR_NGROK_TOKEN>
-nohup ngrok http 8080 > ~/ngrok.log 2>&1 &
-sleep 3
-curl -s http://localhost:4040/api/tunnels | grep -o 'https://[^"]*ngrok-free.app'
-```
-In your GitHub repository, navigate to Settings -> Webhooks -> Add webhook:
-
-Payload URL: https://<YOUR-NGROK-SUBDOMAIN>.ngrok-free.app/github-webhook/
-
-Content type: application/json | Trigger: Just the push event
-
-2. Create the 3 Jenkins Pipeline Jobs:
-Create three Pipeline items (service-a-pipeline, service-b-pipeline, and service-c-pipeline). For each job:
-
-Enable GitHub hook trigger for GITScm polling under Build Triggers.
-
-Select Pipeline script from SCM -> Git -> Branch */main.
-
-Set Script Path to service-a/Jenkinsfile, service-b/Jenkinsfile, and service-c/Jenkinsfile respectively.
-
-✅ 7.5 End-to-End Verification, Load Generation & Chaos Testing
-1. Verify Helm releases, Kubernetes resources, and dynamic service ports:
-```bash
-helm list -n enterprise-apps
-kubectl get deployments,pods,svc,servicemonitors,prometheusrules -n enterprise-apps -o wide
-
-NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
-curl -s http://$NODE_IP:30081 && echo ""
-curl -s http://$NODE_IP:30082 && echo ""
-curl -s http://$NODE_IP:30083 && echo ""
-```
-
-2. Generate HTTP traffic and visualize metrics in Grafana:
-```Bash
-for i in {1..100}; do
-  curl -s http://$NODE_IP:30081/ > /dev/null
-  curl -s http://$NODE_IP:30082/ > /dev/null
-  curl -s http://$NODE_IP:30083/ > /dev/null
-done
-```
-Open Grafana at http://<NODE-IP>:30300 (admin / admin), navigate to Dashboards -> New -> Import, and import dashboard ID 4701 (Spring Boot Micrometer) to inspect live JVM Heap Memory, CPU, and HTTP request rates per service.
-
-3. Simulate an outage to validate PrometheusRule & Discord Alertmanager ChatOps:
-```Bash
-# Scale service-a to 0 to trigger MicroserviceDown ([FIRING] alert after 1m)
-kubectl scale deployment service-a-deployment -n enterprise-apps --replicas=0
-
-# Restore replica count to trigger automatic recovery ([RESOLVED] alert)
-kubectl scale deployment service-a-deployment -n enterprise-apps --replicas=1
-```
-
-🧹 7.6 Environment Teardown & Resource Cleanup
 To cleanly tear down workloads and reclaim cluster storage:
 ```bash
 helm uninstall service-a service-b service-c -n enterprise-apps
 helm uninstall monitoring -n monitoring
 kubectl delete namespace enterprise-apps monitoring
 
-cd ~/enterprise-devsecops-cicd-k8s/infrastructure
+cd ~/Enterprise-DevSecOps-K8s-Platform/infrastructure
 sudo docker-compose down -v
 sudo docker system prune -af --volumes
 ```
 
-## 📸 8. Implementation Stages & Verification (Visual Evidence)
+## 📸 9. Implementation Stages & Verification (Visual Evidence)
 
 This section presents visual proof of every engineering phase across the platform—validating cluster readiness, zero-trust secret management, dynamic Shared Library execution, enforced DevSecOps security gates, smart Monorepo path filtering, full-stack Prometheus/Grafana telemetry, and automated ChatOps incident response.
 
@@ -523,147 +535,67 @@ This section presents visual proof of every engineering phase across the platfor
   <em><b>Figure 23 & 24:</b> Prometheus evaluating <code>MicroserviceDown</code> in <code>FIRING</code> state during chaos testing (left), and Alertmanager delivering both <code>🚨 [FIRING]</code> and <code>✅ [RESOLVED]</code> incident alerts to Discord (right).</em>
 </p>
 
-## ⚠️ 9. Troubleshooting & Engineering Challenges Solved
+## ⚠️ 10. Troubleshooting & Engineering Challenges Solved
 
-During the deployment, stabilization, and observability integration of this multi-service DevSecOps platform, seven real-world infrastructure and configuration challenges were diagnosed and resolved:
-
----
-
-### 1. `containerd` Restart Timeout & Kubernetes API Connection Refused
-* **Symptom:**
-  * Running `sudo systemctl restart containerd` on `k8s-worker-01` failed with:
-    `Job for containerd.service failed because a timeout was exceeded.`
-  * Kubernetes API server requests occasionally failed with `dial tcp 192.168.92.129:6443: connect: connection refused`.
-* **Root Cause:** Stale `containerd` daemon processes remained locked onto active `kubelet` containers alongside a leftover UNIX socket lock file (`/run/containerd/containerd.sock`), blocking clean service restarts and delaying `kube-apiserver` initialization.
-* **Resolution:**
-  1. Verified disk capacity (`df -h / /var/lib/containerd`) and inspected daemon logs (`journalctl -xeu containerd.service`).
-  2. Temporarily stopped `kubelet` to release container hooks, force-killed hung `containerd` processes, removed the stale socket, and restarted both services in sequence:
-     ```bash
-     sudo swapoff -a
-     sudo systemctl stop kubelet
-     sudo pkill -9 -x containerd || true
-     sudo rm -f /run/containerd/containerd.sock
-     sudo systemctl start containerd
-     sudo systemctl start kubelet
-     ```
+During the deployment and observability integration of this multi-service DevSecOps platform, several Kubernetes, Helm, and alerting challenges were diagnosed and resolved:
 
 ---
 
-### 2. Helm Deployment Timeout (`context deadline exceeded`) & Cluster Resource Contention
-* **Symptom:**
-  * Stage 10 of the Jenkins pipeline (`Helm Deploy to Kubeadm`) timed out after `600s` with:
-    `Error: UPGRADE FAILED: context deadline exceeded`
-  * Several microservice pods remained stuck in `0/1 Running` or `Pending` states.
-* **Root Cause:** Running `replicaCount: 2` across all three Java/Spring Boot microservices (`6` JVM pods total) simultaneously with the full `kube-prometheus-stack` (Prometheus, Grafana, Alertmanager) saturated node CPU, RAM, and disk I/O, preventing pods from passing Actuator readiness probes within Helm's timeout window.
-* **Resolution:**
-  1. Immediately scaled down active deployments to free cluster resources:
-     ```bash
-     kubectl scale deployment -n enterprise-apps --all --replicas=1
-     ```
-  2. Updated `replicaCount` from `2` to `1` in `helm-chart/values.yaml` and pushed the change to `main` so subsequent CI/CD runs maintain balanced resource allocation across the 3-node cluster.
+### 1. Helm Deployment Timeout (`context deadline exceeded`) & JVM Resource Contention
+* **Symptom:** Stage 10 of the Jenkins pipeline (`Helm Deploy to Kubeadm`) timed out after `600s` with `Error: UPGRADE FAILED: context deadline exceeded`, leaving several microservice pods stuck in `0/1 Running` or `Pending` states.
+* **Root Cause:** Running `replicaCount: 2` across all three Spring Boot microservices (`6` JVM pods total) alongside the full `kube-prometheus-stack` saturated node CPU and memory, preventing pods from passing Actuator readiness probes within Helm's timeout window.
+* **Resolution:** Scaled active deployments to `1` replica (`kubectl scale deployment -n enterprise-apps --all --replicas=1`) and updated `replicaCount: 1` inside `helm-chart/values.yaml` to maintain balanced resource allocation across the cluster.
 
 ---
 
-### 3. Post-Reboot Control Plane `CrashLoopBackOff`, Swap Re-Activation & `Unknown` Pods
-* **Symptom:**
-  * Following a full VM cluster reboot (`k8s-master-01`, `k8s-worker-01`, `k8s-worker-02`), `kube-apiserver` experienced slow startup (`0/1`), causing `kube-controller-manager` and `kube-scheduler` to enter `CrashLoopBackOff` (`230+` restarts).
-  * Pods previously scheduled on worker nodes became orphaned in `Unknown` status across `enterprise-apps` and `monitoring`.
+### 2. Grafana Crash Loop (`Exit Code 143`) Due to Premature Liveness Probe
+* **Symptom:** The `monitoring-grafana` pod repeatedly restarted (`Exit Code: 143` / `SIGTERM`), remaining stuck at `2/3 Running` and causing `helm upgrade` to fail with `Liveness probe failed: Get "http://<POD_IP>:3000/healthz": context deadline exceeded`.
+* **Root Cause:** On initial startup, Grafana required longer than the default `60s` `initialDelaySeconds` to run SQLite migrations, build search indexes, and provision dashboards. Ad-hoc `kubectl patch` fixes were overwritten whenever `helm upgrade` executed.
+* **Resolution:** Persisted custom probe thresholds directly inside `infrastructure/monitoring-values.yaml` and upgraded the release:
+  ```yaml
+  grafana:
+    livenessProbe:
+      initialDelaySeconds: 300
+      periodSeconds: 15
+      timeoutSeconds: 10
+  ```
+
+---
+
+### 3. Alertmanager External Exposure (`NodePort 30093`) & Discord Namespace Routing
+* **Symptom:** Alertmanager (`:30093`) was initially unreachable externally, and once exposed, `MicroserviceDown` alerts appeared in Alertmanager (`FIRING`) but routed to `+ null` instead of reaching Discord.
 * **Root Cause:**
-  1. **Boot Storm:** Simultaneous startup of Jenkins, SonarQube, `etcd`, and Kubernetes control-plane components on `k8s-master-01` (`7.7 GiB` RAM) starved `kube-apiserver` during initialization.
-  2. **Staggered Node Readiness:** Worker nodes came online after the control plane marked their previous pods as `Unknown`.
-  3. **Swap Persistence:** Linux automatically re-enables swap on reboot unless commented out in `/etc/fstab`, which breaks `kubelet`.
-* **Resolution:**
-  1. Permanently disabled swap across all cluster nodes:
-     ```bash
-     sudo swapoff -a && sudo sed -i '/ swap / s/^\(.*\)$/#\1/g' /etc/fstab
-     ```
-  2. Adopted a staggered boot sequence (`k8s-master-01` booted first and verified `Ready` before powering on worker nodes).
-  3. Force-deleted all orphaned `Unknown` pods so controllers automatically rescheduled healthy instances:
-     ```bash
-     kubectl get pods -A | awk '$4=="Unknown" {print $1, $2}' | xargs -r -n2 kubectl delete pod --force --grace-period=0 -n
-     ```
+  1. The Alertmanager service defaulted to `ClusterIP` without a `NodePort` mapping.
+  2. A YAML indentation misalignment under `receivers` caused Prometheus Operator's `config-reloader` to reject the receiver block and fall back to `null`, while routing all cluster alerts without filtering would flood Discord with system noise (`Watchdog`, `InfoInhibitor`).
+* **Resolution:** Exposed Alertmanager on `NodePort: 30093`, corrected the YAML indentation, set the root receiver to `'null'`, and configured a dedicated child route matching only `namespace = "enterprise-apps"` with `send_resolved: true` (delivering both `🚨 [FIRING]` and `✅ [RESOLVED]` notifications to Discord):
+  ```yaml
+  alertmanager:
+    service:
+      type: NodePort
+      nodePort: 30093
+    config:
+      global:
+        resolve_timeout: 5m
+      route:
+        group_by: ['alertname', 'service']
+        group_wait: 10s
+        group_interval: 1m
+        repeat_interval: 2h
+        receiver: 'null'
+        routes:
+          - receiver: 'discord-notifications'
+            matchers:
+              - namespace = "enterprise-apps"
+      receivers:
+        - name: 'null'
+        - name: 'discord-notifications'
+          discord_configs:
+            - webhook_url: 'YOUR_DISCORD_WEBHOOK_URL'
+              send_resolved: true
+              title: '{{ if eq .Status "firing" }}🚨 [FIRING]{{ else }}✅ [RESOLVED]{{ end }} {{ .CommonLabels.alertname }} ({{ .CommonLabels.service }})'
+              message: '{{ range .Alerts }}**Summary:** {{ .Annotations.summary }}\n**Details:** {{ .Annotations.description }}\n**Severity:** `{{ .Labels.severity }}`\n{{ end }}'
+  ```
 
----
-
-### 4. Grafana Crash Loop (`Exit Code 143`) Due to Premature Liveness Probe
-* **Symptom:**
-  * The `monitoring-grafana` pod repeatedly restarted (`Exit Code: 143` / `SIGTERM`), remaining stuck at `2/3 Running` and causing `helm upgrade --install monitoring` to fail with `context deadline exceeded`.
-  * `kubectl describe pod` showed:
-    `Liveness probe failed: Get "http://<POD_IP>:3000/healthz": context deadline exceeded`
-* **Root Cause:** On initial startup, Grafana `13.3.2` required longer than the default `60s` `initialDelaySeconds` (`160s` total before termination) to execute SQLite database migrations, initialize Bleve search indexing, and provision dashboards on `k8s-worker-01`. Ad-hoc `kubectl patch` fixes were overwritten whenever `helm upgrade` executed.
-* **Resolution:**
-  * Persisted custom probe thresholds directly inside `infrastructure/monitoring-values.yaml`:
-    ```yaml
-    grafana:
-      livenessProbe:
-        initialDelaySeconds: 300
-        periodSeconds: 15
-        timeoutSeconds: 10
-    ```
-  * Upgraded the Helm release (`--wait --timeout=600s`), stabilizing Grafana at `3/3 Running` with `0` restarts.
-
----
-
-### 5. Alertmanager Web UI Unreachable Externally (`NodePort 30093`)
-* **Symptom:** Prometheus (`:30090`) and Grafana (`:30300`) were accessible externally, but `http://192.168.92.129:30093` refused connections.
-* **Root Cause:** The `monitoring-kube-prometheus-alertmanager` service defaulted to `ClusterIP` on port `9093` without a `NodePort` mapping.
-* **Resolution:** Patched the service live and declared `NodePort: 30093` permanently under `alertmanager.service` in `infrastructure/monitoring-values.yaml`.
-
----
-
-### 6. Discord Alert Notifications Silent (YAML Indentation Bug & `null` Routing)
-* **Symptom:**
-  * When `service-a` was scaled down to `0`, `MicroserviceDown` transitioned to `FIRING` in Prometheus and appeared in Alertmanager, yet no notification reached Discord.
-  * Alertmanager UI displayed `namespace="enterprise-apps"` routed to `+ null` instead of `+ discord-notifications`.
-* **Root Cause:**
-  1. **YAML Indentation Error:** In `infrastructure/monitoring-values.yaml`, `- name: 'discord-notifications'` and `- webhook_url:` were placed at column `0` (unindented), causing `Prometheus Operator`'s `config-reloader` to reject the configuration and fall back to the default `null` receiver.
-  2. **Alert Noise Filtering:** Routing all cluster alerts to Discord would flood the channel with built-in system alerts (`Watchdog`, `InfoInhibitor`, `kube-system`).
-* **Resolution:**
-  * Fixed the YAML indentation, set the default root receiver to `'null'`, and configured a dedicated child route targeting only `namespace = "enterprise-apps"` with `send_resolved: true` (delivering both `🚨 [FIRING]` and `✅ [RESOLVED]` notifications to Discord):
-    ```yaml
-    alertmanager:
-      service:
-        type: NodePort
-        nodePort: 30093
-      config:
-        global:
-          resolve_timeout: 5m
-        route:
-          group_by: ['alertname', 'service']
-          group_wait: 10s
-          group_interval: 1m
-          repeat_interval: 2h
-          receiver: 'null'
-          routes:
-            - receiver: 'discord-notifications'
-              matchers:
-                - namespace = "enterprise-apps"
-        receivers:
-          - name: 'null'
-          - name: 'discord-notifications'
-            discord_configs:
-              - webhook_url: 'YOUR_DISCORD_WEBHOOK_URL'
-                send_resolved: true
-                title: '{{ if eq .Status "firing" }}🚨 [FIRING]{{ else }}✅ [RESOLVED]{{ end }} {{ .CommonLabels.alertname }} ({{ .CommonLabels.service }})'
-                message: '{{ range .Alerts }}**Summary:** {{ .Annotations.summary }}\n**Details:** {{ .Annotations.description }}\n**Severity:** `{{ .Labels.severity }}`\n{{ end }}'
-    ```
-
----
-
-### 7. Safe Environment Teardown, Secondary Disk (`sdb`) Detachment & Secret Sanitization
-* **Challenge:** Reclaiming disk space across master/worker nodes, safely removing an extra `30GB` virtual disk (`sdb` / `LABEL=docker-data` mounted at `/var/lib/docker`) from `k8s-master-01` without causing an OS boot failure, and preventing webhook credential leaks in Git.
-* **Root Cause:** Removing a disk from hypervisor settings while its mount entry persists in `/etc/fstab` forces Ubuntu into emergency boot mode; committing raw webhook URLs exposes Discord channel secrets.
-* **Resolution:**
-  1. **Cluster & Cache Cleanup:** Uninstalled Helm releases (`monitoring`, `service-a/b/c`), deleted namespaces (`monitoring`, `enterprise-apps`), pruned Docker volumes/images (`docker system prune -af --volumes`), purged unused `containerd` images on worker nodes (`sudo crictl rmi --prune`), and cleared Trivy/APT caches.
-  2. **Safe Disk Detachment:** Stopped Docker, unmounted `/var/lib/docker`, removed the `LABEL=docker-data` entry from `/etc/fstab`, verified mount integrity (`sudo mount -a` and `lsblk -f`), and restarted Docker cleanly on the primary disk (`sda2`) before deleting `Hard Disk 2` in the hypervisor:
-     ```bash
-     sudo systemctl stop docker docker.socket
-     sudo umount /var/lib/docker
-     sudo sed -i '/LABEL=docker-data/d' /etc/fstab
-     sudo mount -a
-     sudo systemctl start docker
-     ```
-  3. **Secret Sanitization:** Replaced the live Discord Webhook URL in `infrastructure/monitoring-values.yaml` with `'YOUR_DISCORD_WEBHOOK_URL'` prior to repository commits.
 
 ## 🔭 9. Future Enhancements
 
@@ -677,7 +609,7 @@ To further evolve this DevSecOps platform toward a multi-cluster, cloud-native p
 
 ---
 
-## 📬 10. Contact & Connect
+## 📬 11. Contact & Connect
 
 <div align="center">
   <h3>🏗️ Architected & Deployed by</h3>
@@ -695,7 +627,7 @@ To further evolve this DevSecOps platform toward a multi-cluster, cloud-native p
 
 <hr>
 
-## ⚖️ 11. License
+## ⚖️ 12. License
 
 This project is licensed under the **MIT License**. You are free to use, modify, and distribute this software, provided the copyright notice and permission notice are included in all copies. See the [LICENSE](LICENSE) file for details.
 
