@@ -29,8 +29,13 @@ alertmanager:
       group_wait: 10s
       group_interval: 1m
       repeat_interval: 2h
-      receiver: 'discord-notifications'
+      receiver: 'null'
+      routes:
+        - receiver: 'discord-notifications'
+          matchers:
+            - namespace = "enterprise-apps"
     receivers:
+      - name: 'null'
       - name: 'discord-notifications'
         discord_configs:
           - webhook_url: 'YOUR_DISCORD_WEBHOOK_URL'
